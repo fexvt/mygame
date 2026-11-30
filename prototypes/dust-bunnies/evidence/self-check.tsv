@@ -1,0 +1,88 @@
+time	2026-11-30 19:06:58
+keep	lines	0	pinned	0
+briefword	a dog or	unlisted
+checklist	L1	unlisted	-	Look: tiny-world 3D macro view of a real house: giant furniture, warm afternoon light, dust motes floating in sunbeams. Bunnies are soft fuzzy fluffballs, each with a clear colour ring and name tag. Hazards loom huge; the Vacuum is loud and terrifying. Every figure drawn: no emoji, no plain spheres *(guessed)*	
+checklist	L2	unlisted	-	References: Pummel Party (board, items, sabotage; workshop for mods), LEGO Party! (themed boards, buying the win currency)	
+checklist	L3	unlisted	-	View: 3D · Camera: angled top-down over the board, zooming to the bunny whose turn it is *(guessed)*	
+checklist	F1	unlisted	-	Under the Couch board: one-at-a-time turns for 2–8 players, bots fill seats	
+checklist	F2	unlisted	-	Shiny Things bought with Couch Change, which then move to a new spot	
+checklist	F3	unlisted	-	Minigames after each round: pay out by place, winner rolls first	
+checklist	F4	unlisted	-	House hazards: the Vacuum, the Dog, the Cat, each with a counter item (thin stand-in)	
+checklist	F5	unlisted	-	Sabotage items: Big Sneeze, Crumb Trail, Tennis Ball, Laser Pointer, Sticky Tape (thin stand-in)	
+checklist	F6	unlisted	-	Match settings: every rule changeable when creating a match (thin stand-in)	
+checklist	F7	unlisted	-	Lost-and-Found cosmetics: unlocks across slots, a unique colour per player	
+checklist	S1	unlisted	-	Board turns and movement · in the slice	
+checklist	S2	unlisted	-	Couch Change economy and Shiny Things · in the slice	
+checklist	S3	unlisted	-	Minigames with payout and turn order · in the slice	
+checklist	S4	unlisted	-	House hazards · thin stand-in *(guessed)*	
+checklist	S5	unlisted	-	Items · thin stand-in *(guessed)*	
+checklist	S6	unlisted	-	Match settings · thin stand-in *(guessed)*	
+checklist	S7	unlisted	-	Unlockable cosmetics · thin stand-in *(guessed)*	
+checklist	M1	unlisted	-	Everyone joins; bots fill empty seats.	
+checklist	M2	unlisted	-	A one-line goal: "Buy the most Shiny Things."	
+checklist	M3	unlisted	-	Each bunny takes its turn rolling and moving across Under the Couch, and someone lands near the Dog.	
+checklist	M4	unlisted	-	Then the first minigame (Vacuum Run) has all 8 playing at once; Couch Change pays out by place.	
+checklist	M5	unlisted	-	The winner rolls first next round and is the first close enough to buy a Shiny *(guessed)*.	
+checklist	C1	unlisted	-	Round 1: nobody can afford a Shiny (start with 10 change; a Shiny costs 20).	
+checklist	C2	unlisted	-	By round 3 the Vacuum sweeps and the Dog and Cat roam, so a bad roll costs a Shiny.	
+checklist	C3	unlisted	-	Late rounds, Spring Cleaning ramps the hazards up *(guessed)*.	
+webgl	ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)
+browser	HeadlessChrome/158.0.0.0
+console	play	1279	[.WebGL-0x6340036e000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+scene	play	0	title
+scene	play	1	setup
+scene	play	35	play
+digits	log	600 19px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	4.62
+digits	log	bold 26px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	6.373
+digits	log	600 18px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	4.377
+digits	log	bold 18px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	4.412
+digits	log	600 16px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	3.891
+digits	log	800 46px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	11.522
+digits	log	bold 20px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	4.902
+digits	log	bold 42px "Trebuchet MS", "Segoe UI", system-ui, sans-serif	proportional	10.295
+measure	step-time	play	0.113	37.200	466
+lane	play	stop	7.8	3152
+console	play	0	[.WebGL-0x6340036e000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels
+console	play	0	[.WebGL-0x6340036e000]GL Driver Message (OpenGL, Performance, GL_CLOSE_PATH_NV, High): GPU stall due to ReadPixels (this message will no longer repeat)
+uncaught	play	0
+text	play	canvas	650,402,689,417	27.0	3.62	inside	Fluff
+text	play	canvas	706,262,732,280	27.0	2.97	inside	Pip
+text	play	canvas	642,277,675,292	27.0	8.49	inside	Lint
+text	play	canvas	582,253,626,268	27.0	10.58	inside	Mote
+text	play	canvas	580,209,616,224	27.0	4.13	inside	Tuft
+text	play	canvas	619,180,664,198	27.0	8.43	inside	Wisp
+text	play	canvas	672,185,731,200	27.0	2.55	inside	Crumb
+text	play	canvas	723,220,751,235	27.0	7.78	inside	Nib
+text	play	canvas	87,634,126,660	37.5	17.87	inside	Pip
+text	play	canvas	87,669,118,685	30.0	13.13	inside	Bot
+text	play	canvas	727,648,811,674	37.5	19.17	inside	Rolling
+text	play	canvas	56,21,111,36	27.0	13.28	inside	Round
+text	play	canvas	56,44,111,67	37.5	16.37	inside	1 / 5
+text	play	canvas	213,25,252,40	27.0	16.37	inside	Fluff
+text	play	canvas	232,49,254,64	27.0	11.18	inside	13
+text	play	canvas	270,49,281,64	27.0	12.05	inside	0
+text	play	canvas	266,26,286,38	24.0	13.28	inside	P1
+text	play	canvas	351,25,378,43	27.0	16.37	inside	Pip
+text	play	canvas	370,49,392,64	27.0	11.18	inside	10
+text	play	canvas	408,49,419,64	27.0	12.05	inside	0
+text	play	canvas	489,25,521,40	27.0	16.37	inside	Lint
+text	play	canvas	508,49,530,64	27.0	11.18	inside	10
+text	play	canvas	546,49,557,64	27.0	12.05	inside	0
+text	play	canvas	627,25,671,40	27.0	16.37	inside	Mote
+text	play	canvas	646,49,668,64	27.0	11.18	inside	10
+text	play	canvas	684,49,695,64	27.0	12.05	inside	0
+text	play	canvas	764,25,799,40	27.0	16.37	inside	Tuft
+text	play	canvas	784,49,806,64	27.0	11.18	inside	10
+text	play	canvas	822,49,833,64	27.0	12.05	inside	0
+text	play	canvas	902,25,947,43	27.0	16.37	inside	Wisp
+text	play	canvas	922,49,944,64	27.0	11.18	inside	10
+text	play	canvas	960,49,971,64	27.0	12.05	inside	0
+text	play	canvas	1040,25,1099,40	27.0	16.37	inside	Crumb
+text	play	canvas	1060,49,1082,64	27.0	11.18	inside	10
+text	play	canvas	1098,49,1109,64	27.0	12.05	inside	0
+text	play	canvas	1179,25,1208,40	27.0	16.37	inside	Nib
+text	play	canvas	1198,49,1220,64	27.0	11.18	inside	10
+text	play	canvas	1236,49,1247,64	27.0	12.05	inside	0
+screen	play	drawn
+shot	play	prototypes/dust-bunnies/evidence/play.png
+responds	changed	98

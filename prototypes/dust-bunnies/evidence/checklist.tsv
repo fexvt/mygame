@@ -1,0 +1,25 @@
+L1	pass	evidence/art-board.png	floor under a giant couch, warm golden sunbeam with dust motes, bottle-cap spaces, giant crayon/coin/button/hair tie; fuzzy tufted bunnies with colour rings and HUD name tags; Dog, Cat and a big red Vacuum each their own figure (figures.png)
+L2	pass	evidence/nearest-game.txt	references give values only: one-at-a-time board turns, sabotage items, all-player minigame, buying the win currency; nothing copied (see nearest-game.txt)
+L3	pass	art.js:1460	3D, camera angled top-down from the near side; BoardGame zooms to the bunny whose turn it is (play.png shows the close turn view)
+F1	pass	evidence/play.png	Under the Couch board, one bunny at a time in match.order (board-game.js:674 turn), 8 seats, bots fill seats humans don't take (index.html:229)
+F2	pass	board-game.js:538	buy for shinyCost when passing or landing, then relocateShiny moves it to a new spot (board-game.js:533); bought count shown on results (results run: 4 bought)
+F3	pass	index.html:252	Vacuum Run after every board phase; payOut pays pay1..payRest by place and sets match.order so the winner rolls first (index.html:260)
+F4	pass	board-game.js:809	thin stand-in: the Dog and the Cat roam and hit bunnies, the Vacuum warns a round ahead then sweeps; Tennis Ball / Laser Pointer / Sticky Tape counter them (board-game.js:305, data/items.js:20)
+F5	pass	board-game.js:321	thin stand-in: all five items in data, given by item spaces, used before the roll by humans (up key) and bots
+F6	pass	index.html:195	thin stand-in: setup screen changes bunnies, people, rounds, starting change, Shiny price, hazards, items, bot skill before every match
+F7	pass	index.html:187	thin stand-in: one lost thing found per finished match, saved in the browser, worn from setup; 8 unique colour rings (data/cosmetics.js); results.png shows "you found the Thimble Helm"
+S1	pass	board-game.js:674	roll, hop space by space, junction choice at node 7 (board-game.js:486)
+S2	pass	board-game.js:538	Couch Change from spaces and minigames buys Shinys; standings by Shinys then change (index.html standings)
+S3	pass	index.html:260	payout by place and minigame places set the next round's turn order
+S4	pass	board-game.js:809	hazard phase runs after the turns from hazardStartRound; vacuum from vacuumStartRound
+S5	pass	board-game.js:321	items work at their simplest: data plus effects in board-game.js
+S6	pass	index.html:195	match settings screen writes CONFIG before the match
+S7	pass	index.html:187	Lost-and-Found unlocks persist (localStorage saved row in the full-match run)
+M1	pass	evidence/play.png	8 bunnies on the board at start, 7 of them bots
+M2	pass	index.html:418	round 1 intro card: "Goal: buy the most Shiny Things."
+M3	not_assessed	board-game.js:1095	every bunny rolls and moves in turn (play.png); whether someone lands near the Dog in the first round is up to the dice: needs a person's play
+M4	pass	evidence/round1.png	Vacuum Run with every bunny at once (8 by default now); payout by place (index.html:252)
+M5	not_assessed	index.html:260	the winner rolls first (code); being the first close enough to buy depends on the dice and where the Shiny lands: needs a person's play
+C1	pass	config.js:15	startChange 10 and shinyCost 20: the most a bunny can gain on its first turn is 5, so nobody can buy in round 1
+C2	pass	board-game.js:824	Dog and Cat roam from round 2, the Vacuum is warned at the end of round 2 and sweeps in round 3; a swept or caught bunny loses a Shiny
+C3	pass	board-game.js:838	Spring Cleaning in the last springCleaningRounds rounds adds springCleaningBoost to hazard steps and sweep span

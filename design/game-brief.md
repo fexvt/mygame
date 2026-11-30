@@ -42,13 +42,13 @@ Round 1: nobody can afford a Shiny (start with 10 change; a Shiny costs 20). By 
 - Win: most Shiny Things after the last round (default 20); ties go to the most Couch Change. Lose: finish with fewer Shinys.
 
 ## Features
-- [ ] Under the Couch board: one-at-a-time turns for 2–8 players, bots fill seats
-- [ ] Shiny Things bought with Couch Change, which then move to a new spot
-- [ ] Minigames after each round: pay out by place, winner rolls first
-- [ ] House hazards: the Vacuum, the Dog, the Cat, each with a counter item
-- [ ] Sabotage items: Big Sneeze, Crumb Trail, Tennis Ball, Laser Pointer, Sticky Tape
-- [ ] Match settings: every rule changeable when creating a match
-- [ ] Lost-and-Found cosmetics: unlocks across slots, a unique colour per player
+- [x] Under the Couch board: one-at-a-time turns for 2–8 players, bots fill seats
+- [x] Shiny Things bought with Couch Change, which then move to a new spot
+- [x] Minigames after each round: pay out by place, winner rolls first
+- [x] House hazards: the Vacuum, the Dog, the Cat, each with a counter item (thin stand-in)
+- [x] Sabotage items: Big Sneeze, Crumb Trail, Tennis Ball, Laser Pointer, Sticky Tape (thin stand-in)
+- [x] Match settings: every rule changeable when creating a match (thin stand-in)
+- [x] Lost-and-Found cosmetics: unlocks across slots, a unique colour per player
 
 ## Your systems
 - Board turns and movement · in the slice

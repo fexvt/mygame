@@ -1,0 +1,547 @@
+<!doctype html>
+<!-- PROTOTYPE - NOT FOR PRODUCTION -->
+<!-- Question: Is a round of one-at-a-time turns plus an all-player minigame fun, and does buying Shinys with minigame winnings make every minigame matter? -->
+<!-- Date: 2026-11-30 -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dust Bunnies</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1a120d; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  #stage { position: relative; margin: 0 auto; }
+  #stage canvas { position: absolute; left: 0; top: 0; display: block; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="world"></canvas>
+  <canvas id="game"></canvas>
+</div>
+<script src="vendor/three.js"></script>
+<script src="config.js"></script>
+<script src="data/board-under-the-couch.js"></script>
+<script src="data/cosmetics.js"></script>
+<script src="data/items.js"></script>
+<script src="art.js"></script>
+<script src="board-game.js"></script>
+<script src="vacuum-run.js"></script>
+<script>
+'use strict';
+// Dust Bunnies: the loop, scenes, input, audio, HUD frame and match flow. The 3D world is
+// art.js (Art), the board turns are board-game.js (BoardGame), the minigame is vacuum-run.js
+// (VacuumRun). ARCHITECTURE.md is the contract between them.
+
+// ---- Built to be checked ----------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value }); // live: tune.speed is CONFIG.speed.value
+const STEP = 1 / 60;            // simulation step in seconds; motion is per second, never per frame
+const W = 1280, H = 720;        // logical size
+const PIXEL = false;
+const FONT = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif'; // soft, rounded, friendly
+const TITLE = 'Dust Bunnies';
+const CONTROLS = [               // shown on the title screen
+  'Player 1: Arrows to choose and move, Space to roll and dash',
+  'Player 2: WASD + E    Player 3: IJKL + U    Player 4: Numpad 8 4 5 6 + 0',
+  'Enter: start    P: pause    M: mute',
+];
+const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 }; // a check may inject one
+const CHEAP = params.get('render') === 'cheap'; // a headless shot or check: 3D draws cheap; players never see it
+let seed;
+function rng() { // mulberry32; every gameplay random call reads this, never Math.random
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const events = []; // window.game.events: anything the game wants a run to see
+const matchLog = []; // the same entries for this match only, kept for the results screen
+{ const push = events.push.bind(events); events.push = (...a) => { matchLog.push(...a); return push(...a); }; }
+
+/** Key sets for up to four people on one keyboard (KeyboardEvent.code). */
+const KEYSETS = [
+  { name: 'Arrows', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', act: 'Space' },
+  { name: 'WASD',   up: 'KeyW', down: 'KeyS', left: 'KeyA', right: 'KeyD', act: 'KeyE' },
+  { name: 'IJKL',   up: 'KeyI', down: 'KeyK', left: 'KeyJ', right: 'KeyL', act: 'KeyU' },
+  { name: 'Numpad', up: 'Numpad8', down: 'Numpad5', left: 'Numpad4', right: 'Numpad6', act: 'Numpad0' },
+];
+
+// ---- Screen: the 3D world canvas under a transparent 2D HUD canvas -----------------------
+const stage = document.getElementById('stage');
+const worldCanvas = document.getElementById('world');
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let artReady = false;
+function fit() { // fills the window at any size and pixel ratio
+  const k = Math.min(innerWidth / W, innerHeight / H);
+  const s = k;
+  const r = s * (devicePixelRatio || 1);
+  const cw = Math.round(W * s), ch = Math.round(H * s);
+  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
+  for (const c of [canvas, worldCanvas]) { c.style.width = cw + 'px'; c.style.height = ch + 'px'; }
+  stage.style.width = cw + 'px'; stage.style.height = ch + 'px';
+  stage.style.top = Math.max(0, Math.floor((innerHeight - ch) / 2)) + 'px';
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = true;
+  if (artReady) Art.resize(cw, ch);
+}
+addEventListener('resize', fit); fit();
+function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
+/** HUD text, baseline middle. weight is a CSS font weight. */
+function text(s, x, y, size, c, align = 'center', weight = '600') {
+  ctx.fillStyle = c; ctx.font = `${weight} ${size}px ${FONT}`; ctx.textAlign = align;
+  ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
+}
+/** The HUD's standard panel: a rounded scrap of warm dark felt with a stitched edge. */
+function panel(x, y, w, h, alpha = 0.82) {
+  const r = Math.min(18, h / 2, w / 2);
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = `rgba(46, 30, 22, ${alpha})`; ctx.fill();
+  ctx.setLineDash([6, 5]); ctx.lineWidth = 2; ctx.strokeStyle = `rgba(255, 226, 176, ${0.45 * alpha})`;
+  ctx.beginPath(); ctx.roundRect(x + 5, y + 5, w - 10, h - 10, Math.max(2, r - 5)); ctx.stroke();
+  ctx.restore();
+}
+/** A drawn coin (Couch Change) icon. */
+function coinIcon(x, y, r) {
+  ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = '#d9a43a'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#8a5d14'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(x, y, r * 0.6, 0, Math.PI * 2); ctx.strokeStyle = '#f4d27a'; ctx.stroke();
+  ctx.restore();
+}
+/** A drawn Shiny Thing (a faceted gem) icon. */
+function shinyIcon(x, y, r) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.beginPath(); ctx.moveTo(0, -r); ctx.lineTo(r * 0.85, -r * 0.2); ctx.lineTo(0, r); ctx.lineTo(-r * 0.85, -r * 0.2); ctx.closePath();
+  ctx.fillStyle = '#7fe0ff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#2a7fa8'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-r * 0.85, -r * 0.2); ctx.lineTo(r * 0.85, -r * 0.2); ctx.moveTo(0, -r); ctx.lineTo(-r * 0.3, -r * 0.2); ctx.lineTo(0, r);
+  ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5; ctx.stroke();
+  ctx.restore();
+}
+/** A small fluffball head in a player's colour, for HUD cards. */
+function bunnyIcon(x, y, r, color) {
+  ctx.save(); ctx.translate(x, y);
+  ctx.beginPath();
+  for (let i = 0; i < 18; i++) {
+    const a = i / 18 * Math.PI * 2, rr = r * (i % 2 ? 0.82 : 1.05);
+    ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+  }
+  ctx.closePath(); ctx.fillStyle = '#b9ada0'; ctx.fill();
+  ctx.lineWidth = 3; ctx.strokeStyle = color; ctx.stroke();
+  ctx.fillStyle = '#1c1410';
+  ctx.beginPath(); ctx.arc(-r * 0.3, -r * 0.1, r * 0.16, 0, Math.PI * 2); ctx.arc(r * 0.3, -r * 0.1, r * 0.16, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+// ---- Input: keys by position (event.code), OS key repeat ignored ------------------------
+const down = new Set(), hit = new Set();
+const pressed = code => hit.has(code); // true for one step after the key goes down
+addEventListener('keydown', e => {
+  startAudio();
+  if (!e.repeat) { down.add(e.code); hit.add(e.code); }
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code.startsWith('Numpad')) e.preventDefault();
+});
+addEventListener('keyup', e => down.delete(e.code));
+addEventListener('pointerdown', () => startAudio());
+addEventListener('blur', () => down.clear());
+const anyAct = () => pressed('Enter') || KEYSETS.some(k => pressed(k.act));
+
+// ---- Audio: started on first input, mute on M --------------------------------------------
+let audio = null, muted = false;
+function startAudio() {
+  if (!audio) {
+    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)(); // a check may inject one
+    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
+    out.connect(ac.destination); audio = { ac, out };
+  }
+  if (audio.ac.state === 'suspended') audio.ac.resume();
+}
+function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
+addEventListener('tune', () => setMuted(muted));
+function tone(freq, dur, type = 'square', vol = 0.3) {
+  if (!audio || muted) return;
+  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+  o.type = type; o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
+}
+function jingle(notes, type = 'triangle', gap = 0.09) { // a little melody of [freq, dur] pairs
+  if (!audio || muted) return;
+  notes.forEach(([f, d], i) => {
+    const t = audio.ac.currentTime + i * gap, o = audio.ac.createOscillator(), g = audio.ac.createGain();
+    o.type = type; o.frequency.value = f;
+    g.gain.setValueAtTime(0.22, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
+    o.connect(g).connect(audio.out); o.start(t); o.stop(t + d);
+  });
+}
+
+// ---- Lost-and-Found: unlocked cosmetics persist in this browser (optional) ----------------
+const SAVE_KEY = 'dustbunnies.found.v1';
+function loadFound() { try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || []; } catch (e) { return []; } }
+function saveFound(list) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(list)); } catch (e) { /* no storage: fine */ } }
+let found = loadFound();
+const isOwned = c => c.unlocked || found.includes(c.id);
+function ownedHats() { return COSMETICS.hats.filter(isOwned); }
+function ownedEyes() { return COSMETICS.eyes.filter(isOwned); }
+/** Next locked thing in the Lost-and-Found, hats and eyes in turn, or null when all are found. */
+function nextLostThing() {
+  const locked = [];
+  const hats = COSMETICS.hats.filter(c => !isOwned(c)), eyes = COSMETICS.eyes.filter(c => !isOwned(c));
+  for (let i = 0; i < Math.max(hats.length, eyes.length); i++) { if (hats[i]) locked.push(hats[i]); if (eyes[i]) locked.push(eyes[i]); }
+  return locked[0] || null;
+}
+
+// ---- Match settings (the setup screen writes CONFIG values) -------------------------------
+const SETTINGS = [
+  { key: 'players', label: 'Bunnies', fmt: v => `${v}` },
+  { key: 'humans', label: 'People on this keyboard', fmt: v => `${v}` },
+  { key: 'rounds', label: 'Rounds', fmt: v => `${v}` },
+  { key: 'startChange', label: 'Starting Couch Change', fmt: v => `${v}` },
+  { key: 'shinyCost', label: 'Shiny Thing price', fmt: v => `${v}` },
+  { key: 'hazardsOn', label: 'House hazards', fmt: v => v ? 'On' : 'Off' },
+  { key: 'itemsOn', label: 'Items', fmt: v => v ? 'On' : 'Off' },
+  { key: 'botSkill', label: 'Bot skill', fmt: v => v < 0.35 ? 'Clumsy' : v < 0.75 ? 'Sneaky' : 'Sharp' },
+];
+const looks = [ // what each human seat wears; index into owned lists
+  { hat: 1, eyes: 0 }, { hat: 0, eyes: 1 }, { hat: 1, eyes: 1 }, { hat: 0, eyes: 0 },
+];
+function bump(key, dir) {
+  const c = CONFIG[key];
+  let v = +(c.value + dir * (key === 'botSkill' ? 0.2 : c.step)).toFixed(3);
+  v = Math.max(c.min, Math.min(c.max, v));
+  c.value = v;
+  if (CONFIG.humans.value > CONFIG.players.value) CONFIG.humans.value = CONFIG.players.value;
+}
+
+// ---- The match --------------------------------------------------------------------------
+let match = null;
+function newMatch() {
+  const board = BOARDS.underTheCouch;
+  const n = tune.players, humans = Math.min(tune.humans, n);
+  const hats = COSMETICS.hats, eyes = COSMETICS.eyes;
+  const players = [];
+  for (let i = 0; i < n; i++) {
+    const human = i < humans;
+    const look = human
+      ? { hat: ownedHats()[looks[i].hat % ownedHats().length].id, eyes: ownedEyes()[looks[i].eyes % ownedEyes().length].id }
+      : { hat: hats[Math.floor(rng() * hats.length)].id, eyes: eyes[Math.floor(rng() * eyes.length)].id };
+    players.push({
+      id: i, name: COSMETICS.names[i], color: COSMETICS.colors[i].hex, hat: look.hat, eyes: look.eyes,
+      human, keys: human ? KEYSETS[i] : null,
+      change: tune.startChange, shinys: 0, node: board.start, items: [], protect: {},
+    });
+  }
+  matchLog.length = 0; // one match's record at a time
+  match = {
+    board, round: 1, rounds: tune.rounds, players, order: players.map(p => p.id),
+    shinyNode: null, hazards: {}, lastPlaces: null,
+    phase: 'roundIntro', phaseT: 0, payout: [], foundThing: null,
+  };
+  Art.removeBunnies();
+  for (const p of players) Art.addBunny(p.id, { color: p.color, hat: p.hat, eyes: p.eyes, name: p.name });
+  BoardGame.setupMatch(match);
+  Art.setMode('board');
+  Art.camera({ x: 0, z: 0, zoom: 1 });
+  events.push({ type: 'match', players: n, humans, rounds: match.rounds });
+}
+function setPhase(p) { match.phase = p; match.phaseT = 0; }
+/** Final standings: most Shinys, ties to most Couch Change. */
+function standings() {
+  return match.players.slice().sort((a, b) => b.shinys - a.shinys || b.change - a.change || a.id - b.id);
+}
+function payOut(places) {
+  const pays = [tune.pay1, tune.pay2, tune.pay3, tune.pay4];
+  match.payout = places.map((id, i) => {
+    const amt = i < pays.length ? pays[i] : tune.payRest;
+    match.players[id].change += amt;
+    return { id, amt };
+  });
+  match.lastPlaces = places.slice();
+  match.order = places.slice(); // minigame results set the turn order: the winner rolls first
+  events.push({ type: 'payout', round: match.round, payout: match.payout });
+}
+
+// ---- Scenes -----------------------------------------------------------------------------
+let scene, state;
+function reset() {
+  seed = Number(params.get('seed')) || CONFIG.seed;
+  state = { t: 0, score: 0, gained: '', sel: 0 };
+}
+function humanScore() { return match ? match.players.filter(p => p.human).reduce((a, p) => a + p.shinys, 0) : 0; }
+
+/** The scoreboard strip across the top: round, then each bunny's change and Shinys, in turn order. */
+function drawStrip() {
+  const n = match.players.length;
+  panel(8, 8, 150, 70);
+  text('Round', 83, 30, 18, '#f5e6c8');
+  text(`${Math.min(match.round, match.rounds)} / ${match.rounds}`, 83, 56, 26, '#fff', 'center', '700');
+  const cw = Math.min(170, (W - 176) / n - 6);
+  match.order.forEach((id, i) => {
+    const p = match.players[id], x = 168 + i * (cw + 6);
+    panel(x, 8, cw, 70);
+    ctx.save(); ctx.fillStyle = p.color; ctx.beginPath(); ctx.roundRect(x + 6, 12, cw - 12, 6, 3); ctx.fill(); ctx.restore();
+    bunnyIcon(x + 24, 46, 14, p.color);
+    text(p.name, x + 44, 34, 18, '#fff', 'left', '700');
+    coinIcon(x + 50, 58, 7); text(`${p.change}`, x + 60, 58, 18, '#f4d27a', 'left');
+    shinyIcon(x + cw - 30, 58, 8); text(`${p.shinys}`, x + cw - 19, 58, 18, '#9fe8ff', 'left', '700');
+    if (p.human && cw > 120) text(`P${p.id + 1}`, x + cw - 14, 33, 16, '#f5e6c8', 'right');
+  });
+}
+
+const scenes = {
+  figures: {
+    enter() { Art.setMode('figures'); state.labels = Art.figures() || []; },
+    update(dt) { state.t += dt; },
+    draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.font = `600 16px ${FONT}`;
+      const placed = []; // labels nudge down until they don't overlap one already placed
+      for (const l of state.labels || []) {
+        const w = ctx.measureText(l.name).width + 18;
+        let y = l.y;
+        while (placed.some(b => Math.abs(b.x - l.x) < (b.w + w) / 2 + 4 && Math.abs(b.y - y) < 30)) y += 30;
+        placed.push({ x: l.x, y, w });
+        panel(l.x - w / 2, y - 14, w, 28, 0.7); text(l.name, l.x, y, 16, '#fff');
+      }
+    },
+  },
+  title: {
+    enter() { Art.setMode('title'); },
+    update(dt) {
+      state.t += dt;
+      if (pressed('Enter') || pressed('Space')) { tone(660, 0.12, 'triangle'); go('setup'); }
+    },
+    draw() {
+      ctx.clearRect(0, 0, W, H);
+      const g = ctx.createRadialGradient(W / 2, H / 2, 200, W / 2, H / 2, 760);
+      g.addColorStop(0, 'rgba(20,12,8,0)'); g.addColorStop(1, 'rgba(20,12,8,0.75)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      panel(W / 2 - 360, 90, 720, 190);
+      text(TITLE, W / 2, 160, 84, '#fff3dc', 'center', '800');
+      text('When the family leaves, the dust bunnies come out to play.', W / 2, 228, 22, '#f0d9b5');
+      panel(W / 2 - 430, 430, 860, 190, 0.78);
+      text('Buy the most Shiny Things. Win Couch Change in minigames. Dodge the Vacuum.', W / 2, 466, 21, '#ffe7a8', 'center', '700');
+      CONTROLS.forEach((c, i) => text(c, W / 2, 510 + i * 34, 19, '#f5e6c8'));
+      const pulse = 0.6 + 0.4 * Math.sin(state.t * 4);
+      text('Press Enter', W / 2, 670, 30, `rgba(255,255,255,${pulse})`, 'center', '700');
+    },
+  },
+  setup: {
+    enter() { Art.setMode('title'); state.sel = 0; },
+    update(dt) {
+      state.t += dt;
+      const rows = SETTINGS.length + 2 * Math.min(tune.humans, tune.players);
+      if (pressed('ArrowUp') || pressed('KeyW')) { state.sel = (state.sel + rows - 1) % rows; tone(520, 0.05); }
+      if (pressed('ArrowDown') || pressed('KeyS')) { state.sel = (state.sel + 1) % rows; tone(520, 0.05); }
+      const dir = (pressed('ArrowRight') || pressed('KeyD')) ? 1 : (pressed('ArrowLeft') || pressed('KeyA')) ? -1 : 0;
+      if (dir) {
+        tone(620, 0.05);
+        if (state.sel < SETTINGS.length) bump(SETTINGS[state.sel].key, dir);
+        else {
+          const k = state.sel - SETTINGS.length, seat = k >> 1, isHat = (k & 1) === 0;
+          const list = isHat ? ownedHats() : ownedEyes(), field = isHat ? 'hat' : 'eyes';
+          looks[seat][field] = (looks[seat][field] + dir + list.length) % list.length;
+        }
+      }
+      if (pressed('Escape')) go('title');
+      if (pressed('Enter') || pressed('Space')) { reset(); jingle([[523, 0.12], [659, 0.12], [784, 0.2]]); newMatch(); go('play'); }
+    },
+    draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(20,12,8,0.45)'; ctx.fillRect(0, 0, W, H);
+      const humans = Math.min(tune.humans, tune.players);
+      panel(170, 40, 940, 640, 0.9);
+      text('New match', W / 2, 84, 40, '#fff3dc', 'center', '800');
+      text('Every rule can be changed here.', W / 2, 120, 19, '#f0d9b5');
+      let y = 160;
+      const row = (i, label, value, color = '#fff') => {
+        const on = state.sel === i;
+        if (on) { ctx.save(); ctx.fillStyle = 'rgba(255,214,140,0.16)'; ctx.beginPath(); ctx.roundRect(210, y - 17, 860, 34, 10); ctx.fill(); ctx.restore(); }
+        text(label, 240, y, 21, on ? '#ffe7a8' : '#f5e6c8', 'left');
+        text(on ? `<   ${value}   >` : value, 1040, y, 21, color, 'right', '700');
+        y += 36;
+      };
+      SETTINGS.forEach((s, i) => row(i, s.label, s.fmt(tune[s.key])));
+      y += 8;
+      for (let seat = 0; seat < humans; seat++) {
+        const c = COSMETICS.colors[seat].hex, nm = COSMETICS.names[seat];
+        const hat = ownedHats()[looks[seat].hat % ownedHats().length], eye = ownedEyes()[looks[seat].eyes % ownedEyes().length];
+        row(SETTINGS.length + seat * 2, `${nm} (P${seat + 1}, ${KEYSETS[seat].name}): hat`, hat.name, c);
+        row(SETTINGS.length + seat * 2 + 1, `${nm}: eyes`, eye.name, c);
+      }
+      const total = COSMETICS.hats.length + COSMETICS.eyes.length, have = ownedHats().length + ownedEyes().length;
+      text(`Lost-and-Found: ${have} of ${total} found. Finish a match to find another.`, W / 2, 610, 18, '#d9c4a0');
+      text('Up/Down choose   Left/Right change   Enter start   Esc back', W / 2, 646, 20, '#fff', 'center', '700');
+    },
+  },
+  play: {
+    update(dt) {
+      if (pressed('KeyP') || pressed('Escape')) { scene = 'pause'; return; }
+      state.t += dt; match.phaseT += dt;
+      state.score = humanScore();
+      switch (match.phase) {
+        case 'roundIntro':
+          if (match.phaseT === dt) {
+            Art.setMode('board'); Art.camera({ x: 0, z: 0, zoom: 1 });
+            jingle([[392, 0.1], [523, 0.16]]);
+          }
+          if (match.phaseT > 1.6 || (match.phaseT > 0.4 && anyAct())) { BoardGame.startRound(match); setPhase('board'); }
+          break;
+        case 'board':
+          BoardGame.update(dt);
+          if (BoardGame.done) { VacuumRun.start(match); setPhase('minigame'); }
+          break;
+        case 'minigame':
+          VacuumRun.update(dt);
+          if (VacuumRun.done) {
+            payOut(VacuumRun.places);
+            Art.setMode('board'); Art.camera({ x: 0, z: 0, zoom: 1 });
+            jingle([[523, 0.1], [659, 0.1], [784, 0.1], [1047, 0.25]]);
+            setPhase('payout');
+          }
+          break;
+        case 'payout':
+          if (match.phaseT > 4 || (match.phaseT > 0.8 && anyAct())) {
+            if (match.round >= match.rounds) { finishMatch(); return; }
+            match.round++; setPhase('roundIntro');
+          }
+          break;
+      }
+    },
+    draw() {
+      ctx.clearRect(0, 0, W, H);
+      if (!match) return;
+      if (match.phase === 'minigame') { VacuumRun.drawHud(ctx); return; }
+      if (match.phase === 'board') BoardGame.drawHud(ctx);
+      drawStrip();
+      if (match.phase === 'roundIntro') {
+        const last = match.round === match.rounds;
+        panel(W / 2 - 300, 270, 600, 170);
+        text(`Round ${match.round} of ${match.rounds}`, W / 2, 320, 46, '#fff3dc', 'center', '800');
+        const first = match.players[match.order[0]];
+        text(last ? 'Last round! Every Shiny counts.' : match.round === 1 ? 'Goal: buy the most Shiny Things.' : `${first.name} won the minigame and rolls first.`, W / 2, 378, 22, '#ffe7a8');
+        text(`A Shiny Thing costs ${tune.shinyCost} Couch Change.`, W / 2, 412, 19, '#f0d9b5');
+      }
+      if (match.phase === 'payout') {
+        const rows = match.payout.length;
+        const h = 130 + rows * 38;
+        panel(W / 2 - 300, 360 - h / 2, 600, h);
+        text('Couch Change paid out', W / 2, 360 - h / 2 + 40, 32, '#fff3dc', 'center', '800');
+        match.payout.forEach((r, i) => {
+          const p = match.players[r.id], y = 360 - h / 2 + 90 + i * 38;
+          text(`${i + 1}.`, W / 2 - 220, y, 22, '#f5e6c8', 'left');
+          bunnyIcon(W / 2 - 170, y, 13, p.color);
+          text(p.name, W / 2 - 148, y, 22, p.color, 'left', '700');
+          coinIcon(W / 2 + 150, y, 9); text(`+${r.amt}`, W / 2 + 166, y, 22, '#f4d27a', 'left', '700');
+        });
+        const w = match.players[match.payout[0].id];
+        text(`${w.name} rolls first next round.`, W / 2, 360 + h / 2 - 28, 20, '#ffe7a8');
+      }
+    },
+  },
+  pause: {
+    update() { if (pressed('KeyP') || pressed('Escape')) scene = 'play'; if (pressed('KeyQ')) go('title'); },
+    draw() {
+      scenes.play.draw();
+      ctx.fillStyle = 'rgba(20,12,8,0.55)'; ctx.fillRect(0, 0, W, H);
+      panel(W / 2 - 220, 280, 440, 160);
+      text('Paused', W / 2, 330, 48, '#fff', 'center', '800');
+      text('P: resume    Q: quit to title', W / 2, 392, 21, '#f5e6c8');
+    },
+  },
+  results: {
+    update(dt) {
+      state.t += dt;
+      if (state.t > 1 && (pressed('Enter') || pressed('Space'))) go('setup');
+    },
+    draw() {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = 'rgba(20,12,8,0.5)'; ctx.fillRect(0, 0, W, H);
+      const st = standings(), win = st[0];
+      const h = 230 + st.length * 40 + (match.foundThing ? 50 : 0);
+      const y0 = 360 - h / 2;
+      panel(W / 2 - 360, y0, 720, h, 0.92);
+      text(`${win.name} wins!`, W / 2, y0 + 50, 52, win.color, 'center', '800');
+      text(state.gained, W / 2, y0 + 92, 21, '#f0d9b5');
+      text(state.shinyStats || '', W / 2, y0 + 120, 18, '#d9c4a0');
+      st.forEach((p, i) => {
+        const y = y0 + 168 + i * 40;
+        text(`${i + 1}.`, W / 2 - 280, y, 22, '#f5e6c8', 'left');
+        bunnyIcon(W / 2 - 230, y, 14, p.color);
+        text(p.name + (p.human ? ` (P${p.id + 1})` : ''), W / 2 - 206, y, 22, p.color, 'left', '700');
+        shinyIcon(W / 2 + 120, y, 10); text(`${p.shinys}`, W / 2 + 136, y, 22, '#9fe8ff', 'left', '700');
+        coinIcon(W / 2 + 210, y, 9); text(`${p.change}`, W / 2 + 226, y, 22, '#f4d27a', 'left');
+      });
+      if (match.foundThing) text(`Lost-and-Found: you found the ${match.foundThing.name}! Wear it next match.`, W / 2, y0 + h - 74, 20, '#ffe7a8', 'center', '700');
+      text('Enter: new match', W / 2, y0 + h - 32, 22, '#fff', 'center', '700');
+    },
+  },
+};
+function go(name) { scene = name; if (scenes[name].enter) scenes[name].enter(); }
+function finishMatch() {
+  const st = standings(), win = st[0];
+  const humanWon = win.human;
+  state.gained = humanWon
+    ? `${win.shinys} Shiny Things. The house is yours.`
+    : `${win.shinys} Shiny Things. Best of your bunnies: ${humanScore()} total.`;
+  // How the Shinys went this match, for the results screen (and the playtest question).
+  const bought = matchLog.filter(e => e.type === 'buy').length;
+  const lost = matchLog.reduce((a, e) => a + (e.type === 'hazard' && e.kind === 'cat' ? (e.shinys || 0) : 0)
+    + (e.type === 'hazard' && e.kind === 'vacuum' ? (e.lostShiny || 0) : 0), 0);
+  state.shinyStats = `Shiny Things bought this match: ${bought}. Lost to the Cat and the Vacuum: ${lost}.`;
+  match.foundThing = nextLostThing();
+  if (match.foundThing) { found = found.concat(match.foundThing.id); saveFound(found); }
+  match.round = match.rounds;
+  events.push({ type: 'matchEnd', winner: win.id, humanWon, standings: st.map(p => ({ id: p.id, shinys: p.shinys, change: p.change })) });
+  jingle(humanWon ? [[523, 0.12], [659, 0.12], [784, 0.12], [1047, 0.4]] : [[392, 0.15], [330, 0.15], [262, 0.35]]);
+  state.t = 0;
+  go('results');
+}
+
+// ---- Loop: fixed step, frame time clamped ---------------------------------------------
+function step() {
+  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+  scenes[scene].update(STEP); hit.clear();
+}
+let last, acc = 0, ALPHA = 1;
+function tick() {
+  const now = clock.now();
+  acc += Math.min(now - last, 0.25); last = now; // a stall never fast-forwards the game
+  while (acc >= STEP) { step(); acc -= STEP; }
+  ALPHA = acc / STEP;
+  drawFrame();
+}
+function drawFrame() {
+  if (artReady) Art.render(state.t);
+  scenes[scene].draw();
+  if (muted) text('Muted', W - 16, H - 18, 16, 'rgba(255,255,255,0.7)', 'right');
+}
+function frame() { tick(); requestAnimationFrame(frame); }
+function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+
+// ---- What a check can read and drive (?manual=1 stops the loop; players never see it) ----
+window.game = {
+  get scene() { return scene; },
+  get state() { return state; },
+  get match() { return match; },
+  press(code) { hit.add(code); },
+  hold(code, on) { on ? down.add(code) : down.delete(code); },
+  get events() { return events; },
+  step(n = 1, draw = true, alpha = 1) {
+    for (let i = 0; i < n; i++) step();
+    if (draw) { ALPHA = alpha; drawFrame(); }
+  },
+};
+
+reset();
+Art.init(worldCanvas, { cheap: CHEAP });
+Art.buildBoard(BOARDS.underTheCouch);
+artReady = true; fit();
+const startScene = params.get('scene') || 'title';
+if (startScene === 'play') { newMatch(); scene = 'play'; } else go(startScene);
+last = clock.now();
+if (params.get('manual') === '1') drawFrame();
+else { requestAnimationFrame(frame); setInterval(timer, 50); }
+</script>
+</body>
+</html>
